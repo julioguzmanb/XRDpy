@@ -262,6 +262,7 @@ class CalibrationContextWidget(QWidget):
         *,
         title: str = "Calibration Context",
         defaults: Optional[dict] = None,
+        include_dataset: bool = False,
         parent=None,
     ):
         """Initialize ``CalibrationContextWidget``, bind shared state and services, and create its controls."""
@@ -304,6 +305,11 @@ class CalibrationContextWidget(QWidget):
         self.fields["scan_spec"] = scan_spec
         grid.addWidget(scan_label, row, 2)
         grid.addWidget(scan_spec, row, 3)
+        if include_dataset:
+            self.dataset_label = QLabel("Dataset:")
+            self.fields["dataset"] = self._line("dataset", "")
+            grid.addWidget(self.dataset_label, row + 1, 0)
+            grid.addWidget(self.fields["dataset"], row + 1, 1)
 
     def _line(self, field_name: str, default: str) -> QLineEdit:
         """Return the line-edit widget registered for a named field."""

@@ -429,6 +429,7 @@ class AnalysisMainWindow(QMainWindow):
         """Return q-normalization range controls that should stay synchronized."""
         return [
             ("calibration_tab", "calib_q_norm_range"),
+            ("calibration_tab", "calib_id09_q_norm_range"),
             (
                 "preparation_tab",
                 "datared_single_shot_q_norm_range",

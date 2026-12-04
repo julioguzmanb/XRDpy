@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from PyQt5.QtCore import QProcess
-from PyQt5.QtGui import QDoubleValidator
+from PyQt5.QtGui import QDoubleValidator, QIntValidator
 from PyQt5.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -32,6 +32,7 @@ from trxrdpy.analysis.gui.utils import (
     parse_edges,
     parse_float_like,
     parse_int_like,
+    parse_optional_int_like,
     parse_optional_tuple2,
     parse_python_literal,
     parse_scan_spec,
@@ -116,7 +117,9 @@ class CalibrationTab(QWidget):
         self.calibration_context = CalibrationContextWidget(
             title="Calibration Context",
             defaults=dict(sample_name="DET70", temperature_K=110, scan_spec="7"),
+            include_dataset=True,
         )
+        self.calib_id09_dataset = self.calibration_context.fields["dataset"]
         layout.addWidget(self.calibration_context)
 
         self._init_id09_group(layout)
@@ -143,18 +146,14 @@ class CalibrationTab(QWidget):
         sections.addWidget(source_group)
 
         note = QLabel(
-            "Use the sample, temperature, and scan above. The dataset locates the raw "
-            "HDF5 file; output paths retain the existing scan-based convention. "
+            "Use the dataset and scan in Calibration Context above. "
             "Frame numbers below are zero-based."
         )
         note.setWordWrap(True)
         grid.addWidget(note, 0, 0, 1, 4)
-        grid.addWidget(QLabel("Dataset:"), 1, 0)
-        self.calib_id09_dataset = QLineEdit("")
-        grid.addWidget(self.calib_id09_dataset, 1, 1)
-        grid.addWidget(QLabel("Raw sample name (optional):"), 1, 2)
+        grid.addWidget(QLabel("Raw sample name (optional):"), 1, 0)
         self.calib_id09_raw_sample = QLineEdit("")
-        grid.addWidget(self.calib_id09_raw_sample, 1, 3)
+        grid.addWidget(self.calib_id09_raw_sample, 1, 1, 1, 3)
 
         grid.addWidget(QLabel("Dark source:"), 2, 0)
         self.calib_id09_dark_mode = QComboBox()
@@ -205,8 +204,8 @@ class CalibrationTab(QWidget):
         grid = QGridLayout(analysis_group)
         sections.addWidget(analysis_group)
         integration_note = QLabel(
-            "Uses the shared PONI, mask, azimuthal windows, and 1D normalization "
-            "settings below. Saves 2D images, XY patterns, metrics, and figures."
+            "Uses the PONI, mask, and azimuthal windows below. Produce absolute "
+            "XY patterns and response metrics first; each plot opens when requested."
         )
         integration_note.setWordWrap(True)
         grid.addWidget(integration_note, 0, 0, 1, 4)
@@ -228,14 +227,37 @@ class CalibrationTab(QWidget):
             lambda value: self.calib_id09_background_range.setEnabled(value == "custom")
         )
         self.calib_id09_background_range.setEnabled(False)
+        self.calib_id09_normalize = QCheckBox("Normalize each 1D pattern")
+        self.calib_id09_normalize.setChecked(True)
+        grid.addWidget(self.calib_id09_normalize, 4, 0, 1, 2)
+        grid.addWidget(QLabel("Normalization q range [Å⁻¹]:"), 4, 2)
+        self.calib_id09_q_norm_range = QLineEdit("(2.65, 2.75)")
+        grid.addWidget(self.calib_id09_q_norm_range, 4, 3)
+        grid.addWidget(QLabel("Max 1D curves (includes reference):"), 5, 0, 1, 2)
+        self.calib_id09_max_curves = QLineEdit("")
+        self.calib_id09_max_curves.setPlaceholderText("Optional; blank shows all")
+        self.calib_id09_max_curves.setValidator(QIntValidator(1, 100000, self))
+        grid.addWidget(self.calib_id09_max_curves, 5, 2, 1, 2)
+        self.calib_id09_use_parallel = QCheckBox("Parallel integration")
+        self.calib_id09_use_parallel.setChecked(True)
+        grid.addWidget(self.calib_id09_use_parallel, 6, 0, 1, 2)
+        grid.addWidget(QLabel("Workers:"), 6, 2)
+        self.calib_id09_max_workers = QLineEdit("4")
+        self.calib_id09_max_workers.setValidator(QIntValidator(1, 1024, self))
+        grid.addWidget(self.calib_id09_max_workers, 6, 3)
         self.calib_id09_overwrite = QCheckBox("Overwrite scan results")
-        grid.addWidget(self.calib_id09_overwrite, 4, 0, 1, 2)
-        self.calib_id09_run_button = QPushButton("Analyze ID09 Motor Scan")
+        grid.addWidget(self.calib_id09_overwrite, 7, 0, 1, 2)
+        self.calib_id09_run_button = QPushButton("Produce absolute XY and metrics")
         self.calib_id09_run_button.clicked.connect(self._run_id09_motor_scan)
-        grid.addWidget(self.calib_id09_run_button, 4, 2, 1, 2)
-        self.calib_id09_open_results_button = QPushButton("Open Saved Interactive Plots…")
-        self.calib_id09_open_results_button.clicked.connect(self._open_id09_saved_results)
-        grid.addWidget(self.calib_id09_open_results_button, 5, 0, 1, 4)
+        grid.addWidget(self.calib_id09_run_button, 7, 2, 1, 2)
+        self.calib_id09_patterns_button = QPushButton("Plot 1D patterns and differences")
+        self.calib_id09_patterns_button.clicked.connect(
+            lambda: self._show_id09_results("patterns"))
+        grid.addWidget(self.calib_id09_patterns_button, 8, 0, 1, 2)
+        self.calib_id09_response_button = QPushButton("Plot absolute differential response")
+        self.calib_id09_response_button.clicked.connect(
+            lambda: self._show_id09_results("response"))
+        grid.addWidget(self.calib_id09_response_button, 8, 2, 1, 2)
         self.calib_id09_reference_mode.currentTextChanged.connect(
             self._refresh_id09_reference_fields
         )
@@ -244,6 +266,8 @@ class CalibrationTab(QWidget):
 
     def set_facility(self, facility: Optional[str]):
         self.calib_id09_group.setVisible(facility == "ID09")
+        self.calibration_context.dataset_label.setVisible(facility == "ID09")
+        self.calib_id09_dataset.setVisible(facility == "ID09")
 
     def _refresh_id09_reference_fields(self, _value=None):
         mode = self.calib_id09_reference_mode.currentText()
@@ -268,7 +292,7 @@ class CalibrationTab(QWidget):
         return dict(
             sample_name=sample,
             temperature_K=parse_int_like(values["temperature_K"], name="temperature_K"),
-            dataset=parse_int_like(self.calib_id09_dataset.text(), name="dataset"),
+            dataset=parse_int_like(values["dataset"], name="dataset"),
             scan_nb=parse_int_like(scan, name="scan"),
             paths=self._build_analysis_paths(),
             raw_sample_name=raw_name or None,
@@ -325,14 +349,14 @@ class CalibrationTab(QWidget):
                 azimuthal_edges=parse_edges(self.calib_azimuthal_edges.text()),
                 include_full=self.calib_include_full.isChecked(),
                 npt=parse_int_like(self.calib_npt.text(), name="npt"),
-                normalize=self.calib_normalize.isChecked(),
+                normalize=self.calib_id09_normalize.isChecked(),
                 q_norm_range=parse_tuple2(
-                    self.calib_q_norm_range.text(), name="q_norm_range", cast=float),
+                    self.calib_id09_q_norm_range.text(), name="q_norm_range", cast=float),
                 azim_offset_deg=self._azim_offset_deg(),
                 polarization_factor=self._polarization_factor(),
                 overwrite=self.calib_id09_overwrite.isChecked(),
-                save_format=self.calib_save_format.currentText(),
-                save_dpi=parse_int_like(self.calib_save_dpi.text(), name="save_dpi"),
+                use_parallel=self.calib_id09_use_parallel.isChecked(),
+                max_workers=parse_int_like(self.calib_id09_max_workers.text(), name="workers"),
                 **self._poni_mask_kwargs(),
             )
             if mode == "dark_scan":
@@ -352,7 +376,7 @@ class CalibrationTab(QWidget):
                     self.calib_id09_background_range.text(),
                     name="background_range", cast=float)
             run_task_with_output_dialog(
-                self, "Analyze ID09 Motor Scan",
+                self, "Produce ID09 absolute XY and metrics",
                 lambda: self.calibration_service.run_id09_motor_scan(**kwargs),
                 on_success=self._id09_motor_success,
                 on_error=lambda tb: self.log(f"ID09 motor scan error: {tb.splitlines()[-1]}"),
@@ -360,11 +384,24 @@ class CalibrationTab(QWidget):
         except Exception as exc:
             self.log(f"ID09 motor scan error: {exc}")
 
-    def _show_id09_results(self, output_dir):
+    def _show_id09_results(self, mode):
         from trxrdpy.analysis.gui.widgets.id09_calibration_results import (
             ID09CalibrationResultsDialog,
         )
-        dialog = ID09CalibrationResultsDialog(output_dir, self)
+        try:
+            source = self._id09_source_kwargs()
+            motor = self.calib_id09_motor.currentText().strip()
+            output_dir = (source["paths"].analysis_root / source["sample_name"] /
+                          f"temperature_{source['temperature_K']}K" /
+                          "calibration" / motor / f"scan_{source['scan_nb']}")
+            max_curves = parse_optional_int_like(self.calib_id09_max_curves.text())
+            dialog = ID09CalibrationResultsDialog(
+                output_dir, self, mode=mode, max_curves=max_curves,
+                save_format=self.calib_save_format.currentText(),
+                save_dpi=parse_int_like(self.calib_save_dpi.text(), name="save_dpi"))
+        except Exception as exc:
+            self.log(f"ID09 plot error: {exc}. Produce absolute XY and metrics first.")
+            return
         self._id09_plot_dialogs.append(dialog)
         dialog.show()
         dialog.raise_()
@@ -372,24 +409,8 @@ class CalibrationTab(QWidget):
     def _id09_motor_success(self, result):
         self.log(
             f"ID09 motor scan complete: {result['points']} positions; "
-            f"metrics and figures in {result['output_dir']}"
+            f"absolute XY files and metrics in {result['output_dir']}"
         )
-        try:
-            self._show_id09_results(result["output_dir"])
-        except Exception as exc:
-            self.log(f"ID09 interactive plot error: {exc}")
-
-    def _open_id09_saved_results(self):
-        start = str(self.state.path_root or self.path_service.launch_directory)
-        path, _ = QFileDialog.getOpenFileName(
-            self, "Open ID09 calibration metadata", start,
-            "ID09 calibration metadata (metadata.json);;JSON files (*.json)"
-        )
-        if path:
-            try:
-                self._show_id09_results(Path(path).parent)
-            except Exception as exc:
-                self.log(f"ID09 interactive plot error: {exc}")
 
     def _make_scroll_layout(self) -> QVBoxLayout:
         """Create a scrollable content widget and return its vertical layout."""

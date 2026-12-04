@@ -1,5 +1,14 @@
 # Changelog
 
+## 5.2.2
+
+- Rework ID09 calibration into separate absolute-XY production, combined
+  pattern/difference plotting, and absolute differential response plotting.
+- Rebuild plots from named XY and CSV products without NPZ caches or saved
+  differential XY files; figures are saved only when requested in the plot window.
+- Put dataset in calibration context and normalization beside the differential
+  controls; add maximum plotted curves and parallel integration worker controls.
+
 ## 5.2.1
 
 - Add ESRF ID09 motor-scan calibration in the Analysis GUI with raw HDF5 motor
