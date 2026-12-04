@@ -897,13 +897,17 @@ mode. For a motor scan, select a dark scan, a zero-based frame number, or a
 target motor value (the nearest recorded position) as the reference. Repeated
 motor positions can be averaged using the grouping tolerance.
 
-Motor-scan integration uses the tab's PONI, mask, azimuthal windows, optional
-polarization correction, and optional per-pattern mean normalization over the
-configured q range. It saves averaged `2D_images`, absolute/reference/difference
-`xy_files`, the absolute differential integral in `metrics.csv`, metadata,
-and detector/pattern/difference/response plots under `figures`. An interactive
-viewer opens after processing; its legends can toggle curves, and saved results
-can be reopened from the Calibration tab. The response
+Use **Produce absolute XY and metrics** to integrate the motor scan with the
+configured PONI, mask, azimuthal windows, polarization correction, and nearby
+per-pattern normalization controls. Parallel integration and worker count are
+configurable. The action saves averaged `2D_images`, named absolute and reference
+`xy_files`, the signal and background absolute differential integrals in
+`metrics.csv`, and metadata. No differential XY or NPZ plot caches are created.
+Then use **Plot 1D patterns and differences** for the combined two-panel
+comparison, with a maximum-curves setting, or **Plot absolute differential
+response** for the signal and background integrals versus motor position.
+Both plots have clickable legends and a **Save this figure** button; creating
+the plot does not save it automatically. The response
 also includes an absolute differential integral from an adjacent or custom
 background q window, scaled to the signal width for custom windows, to show
 the noise contribution. The output is
