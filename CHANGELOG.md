@@ -1,5 +1,17 @@
 # Changelog
 
+## 5.2.1
+
+- Add ESRF ID09 motor-scan calibration in the Analysis GUI with raw HDF5 motor
+  discovery, all-frame or delay-selected dark creation, and dark-scan, frame,
+  or nearest-motor references.
+- Save sector-resolved 1D patterns, differential patterns, absolute differential
+  integrals for signal and background q windows, provenance, detector images,
+  static figures, and interactive plots with clickable legends.
+- Preserve the scan-based calibration analysis layout and GUI settings; handle
+  NumPy trapezoidal-integration API differences and reject scans whose varying
+  X-ray energy cannot use a single fixed-wavelength PONI.
+
 ## 5.2.0
 
 - Save sliced Bragg mappings in a compact, sparse HDF5 layout with scan axes,

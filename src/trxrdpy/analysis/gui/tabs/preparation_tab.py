@@ -48,8 +48,8 @@ class PreparationTab(QWidget):
         Sample, acquisition, and facility-specific metadata editor.
     datared_id09_group, datared_femto_group : QGroupBox
         Facility-specific reduction-control containers.
-    datared_ref_delay, datared_delays : QLineEdit
-        ID09 dark-reference and delay-series selectors.
+    datared_delays : QLineEdit
+        ID09 delay-series selector.
     datared_show_progress, datared_show_frame_progress : QCheckBox
         ID09 task-level and batched frame-level progress controls.
     datared_femto_scans, datared_femto_scan_type : QWidget
@@ -138,15 +138,10 @@ class PreparationTab(QWidget):
 
     def _init_id09_groups(self, layout: QVBoxLayout):
         """Create and connect the controls for ID09 groups."""
-        self.datared_id09_group = QGroupBox("ID09 2D Image Production")
+        self.datared_id09_group = QGroupBox("ID09 Delay 2D Image Production")
         id09_grid = QGridLayout()
         self.datared_id09_group.setLayout(id09_grid)
         layout.addWidget(self.datared_id09_group)
-
-        id09_grid.addWidget(QLabel("dark ref_delay:"), 0, 0)
-        self.datared_ref_delay = QLineEdit("-5ns")
-        self.datared_ref_delay.setPlaceholderText("Example: -5ns")
-        id09_grid.addWidget(self.datared_ref_delay, 0, 1)
 
         id09_grid.addWidget(QLabel("delay selection:"), 1, 0)
         self.datared_delays = QLineEdit("all")
@@ -156,8 +151,8 @@ class PreparationTab(QWidget):
         id09_grid.addWidget(self.datared_delays, 1, 1)
 
         helper = QLabel(
-            "Create dark from a reference delay, or create the delay-resolved 2D images "
-            "that populate the standard analysis structure."
+            "Create delay-resolved 2D images in the standard analysis structure. "
+            "Create ID09 darks in the Calibration tab."
         )
         helper.setWordWrap(True)
         id09_grid.addWidget(helper, 2, 0, 1, 2)
@@ -184,70 +179,12 @@ class PreparationTab(QWidget):
         self.datared_actions_group.setLayout(al)
         layout.addWidget(self.datared_actions_group)
 
-        self.datared_create_dark_btn = QPushButton("Create ID09 Dark 2D")
-        self.datared_create_dark_btn.clicked.connect(self._create_id09_dark_2d)
-        al.addWidget(self.datared_create_dark_btn)
-
         self.datared_create_delay_btn = QPushButton("Create ID09 Delay 2D Images")
         self.datared_create_delay_btn.clicked.connect(self._create_id09_delay_2d_images)
         al.addWidget(self.datared_create_delay_btn)
 
         al.addStretch()
     
-    def _create_id09_dark_2d(self):
-        """Validate the ID09 dark 2D fields and delegate artifact creation to the active facility service."""
-        try:
-            def error_summary(traceback_text):
-                """Extract the final informative message from a captured worker traceback."""
-                lines = [
-                    line.strip()
-                    for line in str(traceback_text).splitlines()
-                    if line.strip()
-                ]
-                return lines[-1] if lines else "unknown error"
-
-            if self.state.facility != "ID09":
-                raise ValueError(
-                    "This 2D-preparation backend is currently implemented only for ID09."
-                )
-
-            delay_ref_text = self.datared_ref_delay.text().strip()
-
-            if not delay_ref_text:
-                raise ValueError("dark ref_delay cannot be empty.")
-
-            paths = self._build_analysis_paths()
-
-            kwargs = self.preparation_service.build_id09_dark_kwargs(
-                metadata_values=self.experiment_metadata.values(),
-                paths=paths,
-            )
-            kwargs.update(
-                delay_ref=self.preparation_service.parse_delays_value(delay_ref_text),
-                overwrite=self.datared_overwrite.isChecked(),
-                show_progress=self.datared_show_progress.isChecked(),
-            )
-
-            def task():
-                """Execute the validated backend operation inside the background worker thread."""
-                return self.preparation_service.create_id09_dark_from_ref_delay(**kwargs)
-
-            run_task_with_output_dialog(
-                self,
-                "Create ID09 Dark 2D",
-                task,
-                on_success=lambda out_path: self.log(
-                    f"ID09 dark 2D image created: {out_path}"
-                ),
-                on_error=lambda tb: self.log(
-                    f"ID09 Create Dark 2D Error: {error_summary(tb)}"
-                ),
-            )
-
-        except Exception as exc:
-            self.log(f"ID09 Create Dark 2D Error: {exc}")
-
-
     def _create_id09_delay_2d_images(self):
         """Validate the ID09 delay 2D images fields and delegate artifact creation to the active facility service."""
         try:
@@ -1153,8 +1090,8 @@ class PreparationTab(QWidget):
         if is_id09:
             self.datared_note.setText(
                 "This section is active for ESRF-ID09.\n"
-                "Use it to create the homogeneous dark 2D image and the delay-resolved 2D images "
-                "inside the standard analysis structure."
+                "Use it to create delay-resolved 2D images inside the standard analysis "
+                "structure. Create dark 2D images in the Calibration tab."
             )
         elif is_femto:
             self.datared_note.setText(

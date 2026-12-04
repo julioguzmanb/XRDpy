@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import numpy as np
+import json
 
 from pathlib import Path
 from typing import List, Optional, Union
@@ -373,6 +374,16 @@ def create_dark_from_ref_delay(
         raise FileExistsError(f"File exists: {file_path}")
 
     np.save(str(file_path), final_img)
+    raw_name = _effective_raw_sample_name(sample_name, raw_sample_name)
+    raw_file = (
+        Path(pths.raw_root) / raw_name / f"{raw_name}_{int(dataset):04d}"
+        / f"{raw_name}_{int(dataset):04d}.h5"
+    )
+    file_path.with_suffix(".json").write_text(json.dumps({
+        "source_file": str(raw_file), "dataset": int(dataset),
+        "scan": int(scan_nb), "selection": "reference_delay",
+        "delay_ref": str(delay_ref),
+    }, indent=2))
     return str(file_path)
 
 

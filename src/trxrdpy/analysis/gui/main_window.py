@@ -1354,6 +1354,8 @@ class AnalysisMainWindow(QMainWindow):
         """Persist a facility change and refresh every facility-dependent tab."""
         if hasattr(self, "preparation_tab"):
             self.preparation_tab.set_facility(facility_key)
+        if hasattr(self, "calibration_tab"):
+            self.calibration_tab.set_facility(facility_key)
 
         if hasattr(self, "pattern_creation_tab"):
             self.pattern_creation_tab.set_facility(facility_key)

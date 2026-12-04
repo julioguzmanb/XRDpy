@@ -889,6 +889,28 @@ obsolete products under old delay names.
 - Does not provide the single-shot 1D production mode
 - Then uses the same downstream fitting and differential-analysis pipeline
 
+The Analysis GUI **Calibration** tab also handles ID09 setup scans. Select a raw
+dataset and one scan in the calibration context, then inspect the frame-aligned
+motors recorded under `measurement/`. It can average every Rayonix image in a
+scan to create a standard dark, or retain the existing reference-delay dark
+mode. For a motor scan, select a dark scan, a zero-based frame number, or a
+target motor value (the nearest recorded position) as the reference. Repeated
+motor positions can be averaged using the grouping tolerance.
+
+Motor-scan integration uses the tab's PONI, mask, azimuthal windows, optional
+polarization correction, and optional per-pattern mean normalization over the
+configured q range. It saves averaged `2D_images`, absolute/reference/difference
+`xy_files`, the absolute differential integral in `metrics.csv`, metadata,
+and detector/pattern/difference/response plots under `figures`. An interactive
+viewer opens after processing; its legends can toggle curves, and saved results
+can be reopened from the Calibration tab. The response
+also includes an absolute differential integral from an adjacent or custom
+background q window, scaled to the signal width for custom windows, to show
+the noise contribution. The output is
+`analysis/<sample>/temperature_<T>K/calibration/<motor>/scan_<number>/`.
+Dataset and scan remain in the metadata; there is no dataset folder in this
+analysis path. An existing output requires the **Overwrite scan results** option.
+
 In other words:
 
 - **data reduction differs across facilities**

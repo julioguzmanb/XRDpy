@@ -6,6 +6,7 @@ separated from the main window.
 """
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Callable, Optional
 
 from PyQt5.QtCore import QProcess
@@ -98,14 +99,16 @@ class CalibrationTab(QWidget):
         self.path_service = path_service
         self.calibration_service = calibration_service
         self.external_processes = []
+        self._id09_plot_dialogs = []
         self.log = log or (lambda message: None)
         self.polarization_changed_callback = polarization_changed_callback
 
         layout = self._make_scroll_layout()
 
         note = QLabel(
-            "Calibration is facility agnostic at this stage.\n"
-            "It assumes the homogeneous dark 2D image already exists in the analysis structure."
+            "Shared calibration tools analyze a representative dark 2D image. "
+            "For ESRF-ID09, use the scan controls below to create a dark or "
+            "analyze a motor scan directly from raw HDF5 frames."
         )
         note.setWordWrap(True)
         layout.addWidget(note)
@@ -115,6 +118,8 @@ class CalibrationTab(QWidget):
             defaults=dict(sample_name="DET70", temperature_K=110, scan_spec="7"),
         )
         layout.addWidget(self.calibration_context)
+
+        self._init_id09_group(layout)
 
         self._init_pyfai_group(layout)
         self._init_integration_group(layout)
@@ -126,6 +131,265 @@ class CalibrationTab(QWidget):
         self._init_save_group(layout)
 
         layout.addStretch()
+
+    def _init_id09_group(self, layout: QVBoxLayout):
+        """Build ID09 dark production and motor-scan analysis controls."""
+        self.calib_id09_group = QGroupBox("ESRF-ID09 Scan Calibration")
+        sections = QVBoxLayout(self.calib_id09_group)
+        layout.addWidget(self.calib_id09_group)
+
+        source_group = QGroupBox("Source and dark image")
+        grid = QGridLayout(source_group)
+        sections.addWidget(source_group)
+
+        note = QLabel(
+            "Use the sample, temperature, and scan above. The dataset locates the raw "
+            "HDF5 file; output paths retain the existing scan-based convention. "
+            "Frame numbers below are zero-based."
+        )
+        note.setWordWrap(True)
+        grid.addWidget(note, 0, 0, 1, 4)
+        grid.addWidget(QLabel("Dataset:"), 1, 0)
+        self.calib_id09_dataset = QLineEdit("")
+        grid.addWidget(self.calib_id09_dataset, 1, 1)
+        grid.addWidget(QLabel("Raw sample name (optional):"), 1, 2)
+        self.calib_id09_raw_sample = QLineEdit("")
+        grid.addWidget(self.calib_id09_raw_sample, 1, 3)
+
+        grid.addWidget(QLabel("Dark source:"), 2, 0)
+        self.calib_id09_dark_mode = QComboBox()
+        self.calib_id09_dark_mode.addItems(["all_frames", "delay"])
+        grid.addWidget(self.calib_id09_dark_mode, 2, 1)
+        grid.addWidget(QLabel("Reference delay:"), 2, 2)
+        self.calib_id09_dark_delay = QLineEdit("-5ns")
+        grid.addWidget(self.calib_id09_dark_delay, 2, 3)
+        self.calib_id09_dark_mode.currentTextChanged.connect(
+            lambda value: self.calib_id09_dark_delay.setEnabled(value == "delay")
+        )
+        self.calib_id09_dark_delay.setEnabled(False)
+        self.calib_id09_dark_overwrite = QCheckBox("Overwrite existing dark")
+        grid.addWidget(self.calib_id09_dark_overwrite, 3, 0, 1, 2)
+        self.calib_id09_dark_button = QPushButton("Create ID09 Dark 2D")
+        self.calib_id09_dark_button.clicked.connect(self._run_id09_dark)
+        grid.addWidget(self.calib_id09_dark_button, 3, 2, 1, 2)
+
+        motor_group = QGroupBox("Mapped motor and reference")
+        grid = QGridLayout(motor_group)
+        sections.addWidget(motor_group)
+        grid.addWidget(QLabel("Mapped motor:"), 0, 0)
+        self.calib_id09_motor = QComboBox()
+        self.calib_id09_motor.setEditable(True)
+        grid.addWidget(self.calib_id09_motor, 0, 1)
+        self.calib_id09_inspect_button = QPushButton("Inspect Scan / Motors")
+        self.calib_id09_inspect_button.clicked.connect(self._inspect_id09_scan)
+        grid.addWidget(self.calib_id09_inspect_button, 0, 2, 1, 2)
+
+        grid.addWidget(QLabel("Reference type:"), 1, 0)
+        self.calib_id09_reference_mode = QComboBox()
+        self.calib_id09_reference_mode.addItems(["dark_scan", "frame", "motor_value"])
+        grid.addWidget(self.calib_id09_reference_mode, 1, 1)
+        grid.addWidget(QLabel("Reference scan:"), 2, 0)
+        self.calib_id09_reference_scan = QLineEdit("")
+        grid.addWidget(self.calib_id09_reference_scan, 2, 1)
+        grid.addWidget(QLabel("Reference dataset (optional):"), 2, 2)
+        self.calib_id09_reference_dataset = QLineEdit("")
+        grid.addWidget(self.calib_id09_reference_dataset, 2, 3)
+        grid.addWidget(QLabel("Reference frame:"), 3, 0)
+        self.calib_id09_reference_frame = QLineEdit("0")
+        grid.addWidget(self.calib_id09_reference_frame, 3, 1)
+        grid.addWidget(QLabel("Target motor value:"), 3, 2)
+        self.calib_id09_reference_value = QLineEdit("")
+        grid.addWidget(self.calib_id09_reference_value, 3, 3)
+
+        analysis_group = QGroupBox("Differential response and outputs")
+        grid = QGridLayout(analysis_group)
+        sections.addWidget(analysis_group)
+        integration_note = QLabel(
+            "Uses the shared PONI, mask, azimuthal windows, and 1D normalization "
+            "settings below. Saves 2D images, XY patterns, metrics, and figures."
+        )
+        integration_note.setWordWrap(True)
+        grid.addWidget(integration_note, 0, 0, 1, 4)
+        grid.addWidget(QLabel("Signal q range [Å⁻¹]:"), 1, 0)
+        self.calib_id09_q_range = QLineEdit("(2.4, 2.65)")
+        grid.addWidget(self.calib_id09_q_range, 1, 1)
+        grid.addWidget(QLabel("Motor grouping tolerance:"), 1, 2)
+        self.calib_id09_motor_tolerance = QLineEdit("0")
+        grid.addWidget(self.calib_id09_motor_tolerance, 1, 3)
+        grid.addWidget(QLabel("Background q region:"), 2, 0)
+        self.calib_id09_background_mode = QComboBox()
+        self.calib_id09_background_mode.addItems(["before", "after", "avg", "custom"])
+        grid.addWidget(self.calib_id09_background_mode, 2, 1)
+        grid.addWidget(QLabel("Custom background q range:"), 3, 0)
+        self.calib_id09_background_range = QLineEdit("")
+        self.calib_id09_background_range.setPlaceholderText("Example: (2.70, 2.90)")
+        grid.addWidget(self.calib_id09_background_range, 3, 1, 1, 3)
+        self.calib_id09_background_mode.currentTextChanged.connect(
+            lambda value: self.calib_id09_background_range.setEnabled(value == "custom")
+        )
+        self.calib_id09_background_range.setEnabled(False)
+        self.calib_id09_overwrite = QCheckBox("Overwrite scan results")
+        grid.addWidget(self.calib_id09_overwrite, 4, 0, 1, 2)
+        self.calib_id09_run_button = QPushButton("Analyze ID09 Motor Scan")
+        self.calib_id09_run_button.clicked.connect(self._run_id09_motor_scan)
+        grid.addWidget(self.calib_id09_run_button, 4, 2, 1, 2)
+        self.calib_id09_open_results_button = QPushButton("Open Saved Interactive Plots…")
+        self.calib_id09_open_results_button.clicked.connect(self._open_id09_saved_results)
+        grid.addWidget(self.calib_id09_open_results_button, 5, 0, 1, 4)
+        self.calib_id09_reference_mode.currentTextChanged.connect(
+            self._refresh_id09_reference_fields
+        )
+        self._refresh_id09_reference_fields()
+        self.set_facility(self.state.facility)
+
+    def set_facility(self, facility: Optional[str]):
+        self.calib_id09_group.setVisible(facility == "ID09")
+
+    def _refresh_id09_reference_fields(self, _value=None):
+        mode = self.calib_id09_reference_mode.currentText()
+        self.calib_id09_reference_scan.setEnabled(mode == "dark_scan")
+        self.calib_id09_reference_dataset.setEnabled(mode == "dark_scan")
+        self.calib_id09_reference_frame.setEnabled(mode == "frame")
+        self.calib_id09_reference_value.setEnabled(mode == "motor_value")
+
+    def _id09_source_kwargs(self):
+        if self.state.facility != "ID09":
+            raise ValueError("Select ESRF-ID09 in Session first")
+        values = self.calibration_context.values()
+        raw_name = self.calib_id09_raw_sample.text().strip()
+        scan = parse_scan_spec(values["scan_spec"])
+        if isinstance(scan, (list, tuple)):
+            if len(scan) != 1:
+                raise ValueError("Select one ID09 scan number for this operation")
+            scan = scan[0]
+        sample = values["sample_name"].strip()
+        if not sample:
+            raise ValueError("sample_name cannot be empty")
+        return dict(
+            sample_name=sample,
+            temperature_K=parse_int_like(values["temperature_K"], name="temperature_K"),
+            dataset=parse_int_like(self.calib_id09_dataset.text(), name="dataset"),
+            scan_nb=parse_int_like(scan, name="scan"),
+            paths=self._build_analysis_paths(),
+            raw_sample_name=raw_name or None,
+        )
+
+    def _inspect_id09_scan(self):
+        try:
+            kwargs = self._id09_source_kwargs()
+            kwargs.pop("temperature_K")
+            info = self.calibration_service.inspect_id09_scan(**kwargs)
+            previous = self.calib_id09_motor.currentText().strip()
+            self.calib_id09_motor.clear()
+            self.calib_id09_motor.addItems(info["motors"])
+            preferred = previous if previous in info["motors"] else (
+                info["suggested_motors"][0] if info["suggested_motors"] else ""
+            )
+            self.calib_id09_motor.setCurrentText(preferred)
+            self.log(
+                f"ID09 scan {info['scan']}: {info['frame_count']} frames; "
+                f"title: {info['title']}; frame-aligned candidates: {', '.join(info['motors'])}"
+            )
+        except Exception as exc:
+            self.log(f"ID09 scan inspection error: {exc}")
+
+    def _run_id09_dark(self):
+        try:
+            kwargs = self._id09_source_kwargs()
+            mode = self.calib_id09_dark_mode.currentText()
+            kwargs.update(mode=mode, overwrite=self.calib_id09_dark_overwrite.isChecked())
+            if mode == "delay":
+                kwargs["delay_ref"] = self.calib_id09_dark_delay.text().strip()
+            run_task_with_output_dialog(
+                self, "Create ID09 Dark 2D",
+                lambda: self.calibration_service.create_id09_dark(**kwargs),
+                on_success=lambda path: self.log(f"ID09 dark 2D image created: {path}"),
+                on_error=lambda tb: self.log(f"ID09 dark creation error: {tb.splitlines()[-1]}"),
+            )
+        except Exception as exc:
+            self.log(f"ID09 dark creation error: {exc}")
+
+    def _run_id09_motor_scan(self):
+        try:
+            kwargs = self._id09_source_kwargs()
+            mode = self.calib_id09_reference_mode.currentText()
+            kwargs.update(
+                motor=self.calib_id09_motor.currentText().strip(),
+                reference_mode=mode,
+                q_range=parse_tuple2(self.calib_id09_q_range.text(), name="q_range", cast=float),
+                background_mode=self.calib_id09_background_mode.currentText(),
+                motor_tolerance=parse_float_like(
+                    self.calib_id09_motor_tolerance.text(), name="motor_tolerance"),
+                azimuthal_range=parse_tuple2(
+                    self.calib_full_range.text(), name="full_range", cast=float),
+                azimuthal_edges=parse_edges(self.calib_azimuthal_edges.text()),
+                include_full=self.calib_include_full.isChecked(),
+                npt=parse_int_like(self.calib_npt.text(), name="npt"),
+                normalize=self.calib_normalize.isChecked(),
+                q_norm_range=parse_tuple2(
+                    self.calib_q_norm_range.text(), name="q_norm_range", cast=float),
+                azim_offset_deg=self._azim_offset_deg(),
+                polarization_factor=self._polarization_factor(),
+                overwrite=self.calib_id09_overwrite.isChecked(),
+                save_format=self.calib_save_format.currentText(),
+                save_dpi=parse_int_like(self.calib_save_dpi.text(), name="save_dpi"),
+                **self._poni_mask_kwargs(),
+            )
+            if mode == "dark_scan":
+                kwargs["reference_scan"] = parse_int_like(
+                    self.calib_id09_reference_scan.text(), name="reference_scan")
+                if self.calib_id09_reference_dataset.text().strip():
+                    kwargs["reference_dataset"] = parse_int_like(
+                        self.calib_id09_reference_dataset.text(), name="reference_dataset")
+            elif mode == "frame":
+                kwargs["reference_frame"] = parse_int_like(
+                    self.calib_id09_reference_frame.text(), name="reference_frame")
+            else:
+                kwargs["reference_motor_value"] = parse_float_like(
+                    self.calib_id09_reference_value.text(), name="reference_motor_value")
+            if self.calib_id09_background_mode.currentText() == "custom":
+                kwargs["background_range"] = parse_tuple2(
+                    self.calib_id09_background_range.text(),
+                    name="background_range", cast=float)
+            run_task_with_output_dialog(
+                self, "Analyze ID09 Motor Scan",
+                lambda: self.calibration_service.run_id09_motor_scan(**kwargs),
+                on_success=self._id09_motor_success,
+                on_error=lambda tb: self.log(f"ID09 motor scan error: {tb.splitlines()[-1]}"),
+            )
+        except Exception as exc:
+            self.log(f"ID09 motor scan error: {exc}")
+
+    def _show_id09_results(self, output_dir):
+        from trxrdpy.analysis.gui.widgets.id09_calibration_results import (
+            ID09CalibrationResultsDialog,
+        )
+        dialog = ID09CalibrationResultsDialog(output_dir, self)
+        self._id09_plot_dialogs.append(dialog)
+        dialog.show()
+        dialog.raise_()
+
+    def _id09_motor_success(self, result):
+        self.log(
+            f"ID09 motor scan complete: {result['points']} positions; "
+            f"metrics and figures in {result['output_dir']}"
+        )
+        try:
+            self._show_id09_results(result["output_dir"])
+        except Exception as exc:
+            self.log(f"ID09 interactive plot error: {exc}")
+
+    def _open_id09_saved_results(self):
+        start = str(self.state.path_root or self.path_service.launch_directory)
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Open ID09 calibration metadata", start,
+            "ID09 calibration metadata (metadata.json);;JSON files (*.json)"
+        )
+        if path:
+            try:
+                self._show_id09_results(Path(path).parent)
+            except Exception as exc:
+                self.log(f"ID09 interactive plot error: {exc}")
 
     def _make_scroll_layout(self) -> QVBoxLayout:
         """Create a scrollable content widget and return its vertical layout."""
